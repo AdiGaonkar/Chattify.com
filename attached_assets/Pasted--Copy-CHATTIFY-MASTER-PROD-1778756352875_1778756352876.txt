@@ -1,0 +1,787 @@
+
+
+Copy
+
+================================================================
+CHATTIFY — MASTER PRODUCTION PROMPT v2.0
+================================================================
+
+// APP IDENTITY
+App Name:     Chattify
+Version:      1.0.0
+Tagline:      "Real Conversations. Real Time."
+Target:       App Store + Google Play (Production Launch)
+Style:        Gen-Z Premium Cinematic Social Messaging
+
+// DESIGN PHILOSOPHY — MATCH FIGMA SCREENS EXACTLY
+The UI MUST identically replicate the provided Figma/design reference:
+
+SPLASH SCREEN:
+  - Full black background (#0A0A0A)
+  - "Chattify" wordmark — bold white, large centered
+  - Tagline below in muted gray
+  - "Get Started" CTA button at bottom — pill shape, white fill
+
+HOME SECTION:
+  - Dark background (#111114)
+  - "Chats" heading top-left, search icon top-right
+  - Stories row: circular avatar thumbnails with orange/pink ring borders
+  - "Peoples" label with subtitle "Find New AI Generation"
+  - Horizontal card scroll: glassmorphism cards with:
+      · Blurred background images
+      · Gradient overlays (bottom-to-top dark fade)
+      · Card title text (white, bold)
+      · Follow button pill (top-right of card)
+      · Profile avatar in card bottom-left
+  - "Communities" section: horizontal image cards, film-style layout
+
+CHATS SECTION:
+  - Header: sender's username (e.g. "aditya_gaonkar23")
+  - Search bar (dark rounded, placeholder "Search")
+  - Stories strip: horizontal avatars (Arya, Aftaj, Sneha, Aditi, Priya...)
+  - Filter chips: Primary / Recent / General
+  - Chat list items:
+      · Avatar (circular, 48px)
+      · Bold name + last message preview
+      · Timestamp top-right
+      · Camera icon right side
+      · Unread badge (orange dot)
+
+PERSONAL CHAT:
+  - Fullscreen immersive — blurred profile photo as background
+  - Dark gradient overlay on background
+  - Back arrow top-left
+  - Name + status top-center
+  - Messages float over blurred bg
+  - Sent bubbles: pink/purple gradient, right-aligned
+  - Received bubbles: dark glass, left-aligned
+  - Bottom input bar: dark pill shape, mic icon right
+
+PROFILE SECTIONS (2 variants in design):
+  - Variant A (Arya Manjrekar — dark floral):
+      · Fullscreen background photo (dark floral/purple)
+      · Back arrow top-left
+      · Name overlay (large, white)
+      · Stats row: 1.2K Followers | 200 Following | 12 Posts | High Activity
+      · Bio: "Musician.Aesthetic" tags
+      · Profession, email, DM info
+      · Hashtags: #Musician #Create #Poetry
+      · Buttons: Following | Message
+  - Variant B (Priya Manjrekar — sunset/ocean):
+      · Fullscreen background photo (warm sunset tones)
+      · Same layout, different colors
+      · Bio: "Crazy.Lazy.Sleepy"
+      · Tags: #Influencer #Dance #Body
+      · Buttons: Edit Profile | Share Profile
+
+
+================================================================
+
+
+Copy
+================================================================
+TECH STACK — EXACT PACKAGES + VERSIONS
+================================================================
+
+FRONTEND (React Native / Expo):
+  expo@~51.0.0
+  react-native@0.74.x
+  typescript@5.x
+  expo-router@~3.5.0           // file-based navigation
+  nativewind@^4.0.1             // Tailwind for RN
+  zustand@^4.5.0               // global state
+  @tanstack/react-query@^5.0   // data fetching + cache
+  react-native-reanimated@~3.10 // 60fps animations
+  react-native-gesture-handler@~2.16 // swipe + gestures
+  @shopify/flash-list@^1.6.3   // performant lists
+  expo-av@~14.0                // video + audio
+  expo-blur@~13.0              // blur effects
+  expo-image-picker@~15.0      // media uploads
+  expo-notifications@~0.28     // push notifications
+  expo-secure-store@~13.0      // secure JWT storage
+  react-hook-form@^7.51        // form management
+  zod@^3.23                    // validation
+  socket.io-client@^4.7        // realtime
+  axios@^1.6                   // HTTP client
+  react-native-mmkv@^2.12      // fast local storage
+  expo-linear-gradient@~13.0   // gradients
+  @gorhom/bottom-sheet@^4.6    // bottom sheets
+  react-native-fast-image@^8.6 // cached images
+
+BACKEND (Node.js):
+  node@20.x (LTS)
+  express@^4.19
+  typescript@5.x
+  prisma@^5.14               // ORM
+  @prisma/client@^5.14
+  socket.io@^4.7             // websockets
+  jsonwebtoken@^9.0          // JWT
+  bcryptjs@^2.4.3            // password hashing
+  redis@^4.6                 // caching + sessions
+  ioredis@^5.3               // redis client
+  cloudinary@^2.2            // media hosting
+  multer@^1.4                // file uploads
+  twilio@^5.1                // SMS OTP (primary)
+  zod@^3.23                  // validation
+  express-rate-limit@^7.2    // rate limiting
+  helmet@^7.1                // security headers
+  cors@^2.8                  // CORS
+  morgan@^1.10               // logging
+  winston@^3.13              // structured logs
+  dotenv@^16.4               // env management
+
+DATABASE:
+  PostgreSQL 15+ (primary database)
+  Redis 7+ (caching, sessions, OTP, socket presence)
+
+INFRASTRUCTURE:
+  Docker + docker-compose (local dev)
+  Cloudinary (media CDN)
+  Firebase Cloud Messaging (push notifications)
+  Twilio / MSG91 (SMS OTP)
+
+
+================================================================
+
+
+Copy
+================================================================
+PRISMA SCHEMA — COMPLETE DATABASE DESIGN
+================================================================
+
+// Generate complete schema.prisma with all models below:
+
+model User {
+  id              String    @id @default(cuid())
+  phone           String    @unique
+  countryCode     String    @default("+91")
+  username        String    @unique  // @aditya style
+  displayName     String
+  bio             String?
+  avatarUrl       String?
+  coverUrl        String?
+  interests       String[]
+  socialLinks     Json?
+  musicStatus     String?
+  isVerified      Boolean   @default(false)
+  isOnline        Boolean   @default(false)
+  lastSeen        DateTime?
+  activityLevel   String    @default("Normal")  // Low/Normal/High
+  followersCount  Int       @default(0)
+  followingCount  Int       @default(0)
+  postsCount      Int       @default(0)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  // Relations
+  sentMessages    Message[] @relation("sender")
+  chatMembers     ChatMember[]
+  stories         Story[]
+  notifications   Notification[] @relation("recipient")
+  followersRel    Follow[]  @relation("following")
+  followingRel    Follow[]  @relation("follower")
+  blockedUsers    Block[]   @relation("blocker")
+  otpSessions     OTPSession[]
+  deviceSessions  DeviceSession[]
+  reactions       Reaction[]
+}
+
+model OTPSession {
+  id          String   @id @default(cuid())
+  phone       String
+  countryCode String
+  otp         String   // hashed
+  attempts    Int      @default(0)
+  maxAttempts Int      @default(5)
+  expiresAt   DateTime
+  verified    Boolean  @default(false)
+  ipAddress   String?
+  userAgent   String?
+  createdAt   DateTime @default(now())
+  userId      String?
+  user        User?    @relation(fields:[userId], references:[id])
+  @@index([phone, countryCode])
+}
+
+model Chat {
+  id           String    @id @default(cuid())
+  type         ChatType  // DIRECT | GROUP | COMMUNITY
+  name         String?   // for groups
+  description  String?
+  avatarUrl    String?
+  coverUrl     String?
+  isArchived   Boolean   @default(false)
+  createdById  String
+  lastMessage  Json?     // denormalized for perf
+  lastActivity DateTime  @default(now())
+  createdAt    DateTime  @default(now())
+  members      ChatMember[]
+  messages     Message[]
+}
+
+model Message {
+  id           String      @id @default(cuid())
+  chatId       String
+  senderId     String
+  content      String?
+  type         MessageType // TEXT|IMAGE|VIDEO|AUDIO|DOC|GIF|STICKER
+  mediaUrl     String?
+  mediaThumb   String?
+  mediaMeta    Json?       // duration, size, dimensions
+  replyToId    String?
+  forwardedFrom String?
+  isEdited     Boolean     @default(false)
+  isDeleted    Boolean     @default(false)
+  seenBy       String[]    // array of userIds
+  deliveredTo  String[]
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  sender       User        @relation("sender", fields:[senderId], references:[id])
+  chat         Chat        @relation(fields:[chatId], references:[id])
+  replyTo      Message?    @relation("replies", fields:[replyToId], references:[id])
+  replies      Message[]   @relation("replies")
+  reactions    Reaction[]
+}
+
+model Story {
+  id          String    @id @default(cuid())
+  userId      String
+  mediaUrl    String
+  mediaType   String    // IMAGE | VIDEO
+  caption     String?
+  duration    Int       @default(5)
+  viewsCount  Int       @default(0)
+  viewers     String[]
+  expiresAt   DateTime  // 24h TTL
+  createdAt   DateTime  @default(now())
+  user        User      @relation(fields:[userId], references:[id])
+  reactions   Reaction[]
+}
+
+model Notification {
+  id          String           @id @default(cuid())
+  recipientId String
+  senderId    String?
+  type        NotificationType // MSG|FOLLOW|REACTION|STORY|MENTION|CALL
+  title       String
+  body        String
+  data        Json?
+  isRead      Boolean          @default(false)
+  createdAt   DateTime         @default(now())
+  recipient   User             @relation("recipient", fields:[recipientId], references:[id])
+}
+
+// Also generate: Follow, Block, ChatMember, Reaction,
+// DeviceSession, Community, CommunityMember models
+
+
+================================================================
+
+
+Copy
+================================================================
+REST API — ALL ROUTES WITH FULL IMPLEMENTATION
+================================================================
+
+AUTH ROUTES  /api/v1/auth
+  POST /send-otp          // sends SMS via Twilio, rate-limited
+  POST /verify-otp        // validates + issues JWT pair
+  POST /resend-otp        // 60s cooldown enforced
+  POST /complete-profile  // sets username, name, avatar
+  POST /refresh-token     // rotates refresh token
+  POST /logout            // invalidates session in Redis
+  GET  /me                // returns authenticated user
+
+USER ROUTES  /api/v1/users
+  GET  /search            // ?q= — username or phone
+  GET  /:username         // public profile
+  PUT  /profile           // update own profile
+  POST /avatar            // upload avatar to Cloudinary
+  GET  /suggestions       // friend recommendations
+  GET  /contacts          // synced contacts
+  POST /block/:userId
+  DELETE /block/:userId
+  GET  /check-username    // ?username= availability
+
+FOLLOW ROUTES  /api/v1/follow
+  POST   /:userId         // follow user
+  DELETE /:userId         // unfollow
+  GET    /:userId/followers
+  GET    /:userId/following
+  GET    /requests        // pending requests
+  POST   /requests/:id/accept
+  DELETE /requests/:id/reject
+
+CHAT ROUTES  /api/v1/chats
+  GET    /                // all user chats, sorted by lastActivity
+  POST   /direct          // create/get DM with userId
+  POST   /group           // create group chat
+  GET    /:chatId         // chat details + members
+  PUT    /:chatId         // update group info
+  DELETE /:chatId/leave   // leave group
+  POST   /:chatId/members // add members
+  DELETE /:chatId/members/:userId
+
+MESSAGE ROUTES  /api/v1/messages
+  GET    /:chatId         // paginated, cursor-based, newest first
+  POST   /:chatId         // send message (text)
+  POST   /:chatId/media   // upload + send media
+  PUT    /:messageId      // edit message
+  DELETE /:messageId      // soft delete
+  POST   /:messageId/react // add/toggle reaction
+  POST   /:chatId/seen    // mark messages seen
+
+STORY ROUTES  /api/v1/stories
+  GET    /feed            // stories from followed users
+  POST   /                // create story (auto-expires 24h)
+  DELETE /:storyId
+  POST   /:storyId/view   // record view
+  POST   /:storyId/react
+
+NOTIFICATION ROUTES  /api/v1/notifications
+  GET    /                // all, paginated
+  PUT    /read-all        // mark all read
+  PUT    /:id/read
+  POST   /fcm-token       // register device push token
+
+
+================================================================
+
+
+Copy
+================================================================
+SOCKET.IO — FULL REALTIME EVENT SYSTEM
+================================================================
+
+CONNECTION SETUP:
+  - Auth via JWT in socket handshake (auth.token)
+  - On connect: set user online in Redis, emit presence to followers
+  - On disconnect: set offline + lastSeen, emit to followers
+  - Auto-reconnect with exponential backoff (client-side)
+  - Namespace: /chattify
+
+CLIENT → SERVER EVENTS:
+  join_chat       { chatId }              // join room
+  leave_chat      { chatId }              // leave room
+  send_message    { chatId, content, type, replyToId, mediaUrl }
+  typing_start    { chatId }
+  typing_stop     { chatId }
+  message_seen    { chatId, messageId }
+  message_react   { messageId, emoji }
+  message_edit    { messageId, content }
+  message_delete  { messageId }
+  update_presence { status }             // online/away/busy
+
+SERVER → CLIENT EVENTS:
+  new_message     { message, chat }      // broadcast to room
+  message_updated { messageId, content, isEdited }
+  message_deleted { messageId, chatId }
+  message_reacted { messageId, reactions }
+  messages_seen   { chatId, userId, seenAt }
+  typing          { chatId, userId, isTyping }
+  user_online     { userId }
+  user_offline    { userId, lastSeen }
+  new_notification { notification }
+  new_story       { story, userId }
+  chat_updated    { chat }
+
+REDIS USAGE:
+  online:          → "1" with TTL 30s (heartbeat)
+  typing:: → "1" with TTL 5s
+  otp:              → hashed OTP with TTL 300s
+  otp_attempts:     → count with TTL 3600s
+  session:   → userId with TTL 30d
+  room:            → Set of connected socketIds
+
+SOCKET MANAGER (socketManager.ts):
+  - Singleton socket instance
+  - Connection state machine: DISCONNECTED → CONNECTING → CONNECTED → RECONNECTING
+  - Event queue: buffer events while disconnected, flush on reconnect
+  - Zustand integration: update store on socket events
+  - Heartbeat: ping every 25s to keep Redis TTL alive
+
+
+================================================================
+
+
+Copy
+================================================================
+EXPO ROUTER — FILE STRUCTURE + SCREEN SPECS
+================================================================
+
+app/
+├── _layout.tsx                  // root — fonts, providers, theme
+├── index.tsx                    // splash/redirect logic
+├── (auth)/
+│   ├── _layout.tsx
+│   ├── welcome.tsx              // splash with "Get Started"
+│   ├── phone.tsx                // phone input + country picker
+│   ├── otp.tsx                  // OTP entry (6-digit animated)
+│   └── setup-profile.tsx        // name, username, avatar
+├── (tabs)/
+│   ├── _layout.tsx              // floating bottom nav
+│   ├── index.tsx                // HOME screen
+│   ├── chats.tsx                // CHATS list screen
+│   ├── create.tsx               // CREATE post/story
+│   ├── search.tsx               // SEARCH users
+│   └── profile.tsx              // OWN PROFILE
+├── chat/
+│   └── [chatId].tsx             // INDIVIDUAL CHAT screen
+├── profile/
+│   └── [username].tsx           // PUBLIC PROFILE screen
+├── story/
+│   └── [userId].tsx             // STORY VIEWER screen
+└── group/
+    ├── new.tsx                  // create group
+    └── [chatId]/settings.tsx    // group settings
+
+BOTTOM NAVIGATION (Figma-accurate floating tab bar):
+  - Background: rgba(15,15,20,0.85) + blur
+  - Borderless, floating above content, bottom: 20px, mx: 20px
+  - Border-radius: 24px
+  - Border: 1px solid rgba(255,255,255,0.08)
+  - Active icon: white fill + color accent dot below
+  - Inactive: muted gray
+  - Icons: Home (house), Chats (paper-plane), Plus (create), Search (magnifier), Profile (avatar)
+  - Active "Create" tab = special + button, gradient circle
+
+THEMING (colors.ts):
+  const colors = {
+    bg: {
+      primary:   '#0A0A0F',
+      secondary: '#111117',
+      card:      'rgba(255,255,255,0.05)',
+      glass:     'rgba(255,255,255,0.08)',
+      input:     'rgba(255,255,255,0.06)',
+    },
+    accent: {
+      purple:  '#9B6EF3',
+      pink:    '#F06292',
+      blue:    '#5B9CF6',
+      gradient: ['#9B6EF3', '#5B9CF6'],
+    },
+    text: {
+      primary:   '#FFFFFF',
+      secondary: '#A0A0B8',
+      muted:     '#5A5A78',
+      inverse:   '#0A0A0F',
+    },
+    border: {
+      default: 'rgba(255,255,255,0.08)',
+      subtle:  'rgba(255,255,255,0.04)',
+    },
+    online:  '#4CAF50',
+    unread:  '#FF6B35',
+  }
+
+HOME SCREEN (index.tsx) — pixel-accurate to Figma:
+  Header:
+    - "Chats" h1 left + search icon right
+  Stories Row (horizontal FlashList):
+    - CircleAvatar 56px + name below
+    - Gradient ring: linear(#FF6B35, #F06292) for unseen
+    - Gray ring for seen
+  People Cards (horizontal scroll, 160x220px cards):
+    - ImageBackground fullscreen with blurred overlay
+    - LinearGradient overlay: transparent→#000 bottom 60%
+    - Follow button pill top-right
+    - Name bottom-left, bold white
+    - Animated scale on press (Reanimated spring)
+  Communities Row:
+    - Square cards 120x120px, rounded-lg
+    - Cover image + title overlay
+
+CHAT LIST (chats.tsx) — pixel-accurate to Figma:
+  Header: username of logged-in user, centered
+  Search: dark rounded input, full width
+  Story strip (same as home)
+  Filter chips: All | Personal | Group | General | Unmessaged
+  Chat items (FlashList):
+    - Avatar 48px circular
+    - Bold name, muted preview text
+    - Timestamp gray top-right
+    - Camera icon right
+    - Orange unread dot
+
+PERSONAL CHAT ([chatId].tsx) — pixel-accurate to Figma:
+  Background: FastImage blurred recipient photo (blurRadius=20)
+  Overlay: LinearGradient rgba(0,0,0,0.5)→rgba(0,0,0,0.3)
+  Header: back arrow | avatar | name + online status | call icons
+  Message list (FlashList inverted, newest at bottom):
+    - Sent: gradient bubble (purple→pink), right side
+    - Received: glass bubble rgba(255,255,255,0.1), left side
+    - Tail on bubbles (custom SVG path)
+    - Swipe right to reply (Gesture Handler)
+    - Long press: reaction picker bottom sheet (6 emoji)
+    - Seen tick: double check, blue when seen
+    - Time label below each bubble
+    - Date separator: "Today", "Yesterday", date string
+    - Typing indicator: 3-dot bounce animation
+  Input bar (bottom):
+    - Dark pill: rgba(20,20,30,0.9)
+    - Left: attachment + emoji icons
+    - Center: text input (multiline, max 4 lines)
+    - Right: mic (hold to record) → send (when text)
+
+PROFILE ([username].tsx) — pixel-accurate to Figma:
+  ImageBackground: fullscreen cover photo
+  LinearGradient: transparent top → rgba(0,0,0,0.8) bottom 50%
+  Animated scroll: avatar + name parallax on scroll up
+  Stats row: Followers | Following | Posts | Activity level
+  Bio section: quoted display text (large, bold)
+  Meta: profession, email, tags
+  Hashtags: pill chips (#tag style)
+  Action buttons:
+    - Own profile: "Edit Profile" | "Share Profile" (gray outlined pills)
+    - Others: "Following/Follow" | "Message" (filled pills)
+  Shared element transition: avatar taps to story viewer
+
+
+================================================================
+
+
+Copy
+================================================================
+AUTHENTICATION — FULL PRODUCTION OTP FLOW
+================================================================
+
+PHONE SCREEN (phone.tsx):
+  Country code selector:
+    - SearchModal bottom sheet
+    - Shows flag emoji + country name + dial code
+    - Search filter with instant results
+    - Default: 🇮🇳 India (+91)
+    - 240+ countries sorted alphabetically
+  Phone input:
+    - Numeric keyboard
+    - Auto-formats as user types
+    - Validates min/max length per country
+    - "Continue" button enables only when valid
+  Error states:
+    - Invalid number format
+    - Rate limited (too many OTPs)
+    - Server error fallback
+
+OTP SCREEN (otp.tsx):
+  6 individual digit boxes (not one input):
+    - Auto-focus next on fill
+    - Auto-submit on last digit
+    - Shake animation on wrong OTP
+    - Filled: white border + white text
+    - Empty: muted border
+  SMS hint text: "Code sent to +91 XXXXX XXXXX"
+  Resend timer:
+    - Countdown from 60s
+    - "Resend OTP" clickable only when timer = 0
+    - Second resend: 120s wait
+  Auto OTP detection (Android SMS Listener via expo-sms)
+  Backend validation:
+    - Max 5 attempts → lock for 1 hour
+    - OTP hashed with bcrypt before storage in Redis
+    - TTL: 300 seconds
+    - On verify: issue accessToken (15m) + refreshToken (30d)
+    - Store refreshToken in expo-secure-store
+
+PROFILE SETUP SCREEN (setup-profile.tsx):
+  Step 1 — Photo:
+    - Large circle avatar picker
+    - expo-image-picker: camera or gallery
+    - Crop to square on pick
+    - Upload to Cloudinary on next
+  Step 2 — Name:
+    - Display name input (2–50 chars)
+  Step 3 — Username:
+    - @ prefix shown always
+    - Real-time availability: debounced 400ms API call
+    - Green checkmark ✓ if available
+    - Red X if taken
+    - Rules shown: 3–20 chars, letters/numbers/underscores
+  Step 4 — Bio:
+    - Optional textarea (max 150 chars)
+    - Character counter bottom-right
+  Step 5 — Interests (optional):
+    - Tag chips: Music, Dance, Art, Poetry, Fitness, Travel...
+    - Tap to select (max 5)
+    - Selected: gradient fill
+
+JWT STRATEGY:
+  Access token:  15 minute expiry, payload: { userId, username }
+  Refresh token: 30 day expiry, stored in: Redis + SecureStore
+  Rotation:      new refresh token on every use (sliding window)
+  Revocation:    delete from Redis on logout or suspicious activity
+  Middleware:    authenticateToken.ts — checks header Authorization: Bearer 
+
+
+================================================================
+
+
+Copy
+================================================================
+ANIMATIONS — ALL REANIMATED 3 IMPLEMENTATIONS
+================================================================
+
+SCREEN TRANSITIONS (Expo Router custom transitions):
+  Auth → App:      Fade + scale from 0.95 → 1.0 (spring, 400ms)
+  Tab switching:   Slide + fade (no jump cuts)
+  Chat open:       Shared element — avatar grows from list to header
+  Profile open:    Cover photo expands from card to fullscreen
+
+MESSAGE ANIMATIONS:
+  Entry:           slideInFromRight (sent) / slideInFromLeft (received)
+                   withSpring({ damping: 18, stiffness: 200 })
+  Reaction picker: Scale up from 0 → 1 with bounce (long press)
+  Reply highlight: Flash yellow bg → transparent over 600ms
+  Delete:          Shrink height to 0 + opacity 0 (300ms)
+  Edit flash:      Brief highlight on edited bubble
+
+INPUT BAR:
+  Mic → Send:      Smooth icon crossfade when text > 0
+  Keyboard open:   Chat scrolls to bottom (KeyboardAvoidingView + animated)
+  Record button:   Scale pulse while held, waveform animation
+
+HOME CARDS:
+  Press in:        Scale 0.97, shadow reduces (spring 200ms)
+  Press out:       Scale 1.0, shadow restores
+  Scroll parallax: Cover image moves at 0.5x scroll speed
+
+TYPING INDICATOR:
+  3 dots:          Sequential bounce with 150ms stagger
+                   withRepeat(withSequence(
+                     withTiming(-8, {duration:200}),
+                     withTiming(0, {duration:200})
+                   ), -1)
+
+PROFILE SCROLL:
+  Avatar:          Shrinks from 80px to 36px as user scrolls up
+  Name:            Moves from large overlay to header center
+  Cover image:     Parallax translate: scrollY * 0.4
+
+STORY VIEWER:
+  Progress bars:   Linear fill over story duration
+  Swipe left/right: translateX with velocity-based snap
+  Open transition: Avatar circle expands to fullscreen (shared element)
+  Close:           Swipe down to dismiss (drag gesture)
+
+OTP BOXES:
+  Error shake:     withSequence(
+                     withTiming(-8), withTiming(8), withTiming(-8),
+                     withTiming(8), withTiming(0)
+                   )
+  Success:         Scale 1.1 → 1.0 green flash
+
+BOTTOM SHEET (@gorhom/bottom-sheet):
+  Reaction picker: snapPoints: ['25%']
+  Group info:      snapPoints: ['60%', '90%']
+  Contact picker:  snapPoints: ['70%']
+  All with backdrop blur
+
+GENERAL RULES:
+  - All animations on UI thread (useAnimatedStyle)
+  - No JS-thread blocking
+  - Cancel in-flight animations on unmount
+  - Respect reduced motion (AccessibilityInfo.isReduceMotionEnabled)
+
+
+================================================================
+
+
+Copy
+================================================================
+MONOREPO STRUCTURE
+================================================================
+
+chattify/
+├── apps/
+│   ├── mobile/                   // Expo React Native app
+│   │   ├── app/                  // Expo Router screens
+│   │   ├── components/
+│   │   │   ├── ui/               // Button, Input, Avatar, Badge...
+│   │   │   ├── chat/             // MessageBubble, TypingIndicator...
+│   │   │   ├── home/             // StoryRow, PeopleCard, CommunityCard
+│   │   │   └── profile/          // ProfileHeader, StatRow, TagChip
+│   │   ├── store/
+│   │   │   ├── authStore.ts      // Zustand: user, tokens
+│   │   │   ├── chatStore.ts      // Zustand: chats, messages
+│   │   │   ├── socketStore.ts    // Zustand: connection state
+│   │   │   └── uiStore.ts        // Zustand: theme, modals
+│   │   ├── hooks/
+│   │   │   ├── useSocket.ts
+│   │   │   ├── useMessages.ts
+│   │   │   ├── useInfiniteScroll.ts
+│   │   │   └── useTypingIndicator.ts
+│   │   ├── services/
+│   │   │   ├── api.ts            // axios instance + interceptors
+│   │   │   ├── auth.service.ts
+│   │   │   ├── chat.service.ts
+│   │   │   ├── user.service.ts
+│   │   │   └── media.service.ts
+│   │   ├── socket/
+│   │   │   ├── socketManager.ts  // singleton, queue, reconnect
+│   │   │   └── socketEvents.ts   // typed event handlers
+│   │   ├── animations/
+│   │   │   ├── transitions.ts
+│   │   │   ├── messageAnimations.ts
+│   │   │   └── sharedElements.ts
+│   │   ├── utils/
+│   │   │   ├── formatTime.ts
+│   │   │   ├── validatePhone.ts
+│   │   │   └── imageHelpers.ts
+│   │   └── types/
+│   │       ├── api.types.ts
+│   │       ├── chat.types.ts
+│   │       └── user.types.ts
+│   └── server/                   // Express + Socket.IO backend
+│       ├── src/
+│       │   ├── routes/           // all API routes
+│       │   ├── controllers/      // business logic
+│       │   ├── middleware/       // auth, rate-limit, validate
+│       │   ├── services/         // db + external service calls
+│       │   ├── socket/           // socket event handlers
+│       │   ├── jobs/             // story expiry cleanup, etc
+│       │   └── utils/
+│       ├── prisma/
+│       │   ├── schema.prisma
+│       │   └── migrations/
+│       └── docker-compose.yml    // postgres + redis
+
+ENVIRONMENT FILES:
+  .env.local (mobile):
+    EXPO_PUBLIC_API_URL=http://localhost:3000/api/v1
+    EXPO_PUBLIC_SOCKET_URL=http://localhost:3000
+    EXPO_PUBLIC_CLOUDINARY_CLOUD=
+  .env (server):
+    DATABASE_URL=postgresql://...
+    REDIS_URL=redis://localhost:6379
+    JWT_ACCESS_SECRET=
+    JWT_REFRESH_SECRET=
+    TWILIO_ACCOUNT_SID=
+    TWILIO_AUTH_TOKEN=
+    TWILIO_PHONE_NUMBER=
+    CLOUDINARY_CLOUD_NAME=
+    CLOUDINARY_API_KEY=
+    CLOUDINARY_API_SECRET=
+    FCM_SERVER_KEY=
+    NODE_ENV=development
+
+DOCKER COMPOSE (dev):
+  services:
+    postgres:
+      image: postgres:15
+      ports: ["5432:5432"]
+      env: POSTGRES_DB=chattify POSTGRES_PASSWORD=secret
+    redis:
+      image: redis:7-alpine
+      ports: ["6379:6379"]
+
+
+IMPORTANT BUILD RULES:
+  1. Every file must be complete — no TODOs or placeholder comments
+  2. All API calls go through services/ layer, never direct in components
+  3. All forms use react-hook-form + zod validation
+  4. All lists use FlashList (not FlatList/ScrollView)
+  5. All images use FastImage with proper caching strategy
+  6. TypeScript strict mode: true — no 'any' types
+  7. Error boundaries on every major screen
+  8. Loading skeletons (not spinners) for all async states
+  9. Optimistic UI updates for messages + reactions
+  10. Accessibility: all interactive elements have accessibilityLabel

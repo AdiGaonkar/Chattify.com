@@ -1,0 +1,20 @@
+uploads = []
+outputs = []
+
+[[generated]]
+id = "Wuhm2SNOfb7EEV0vllTRj"
+uri = "file://artifacts/mobile/assets/images/icon.png"
+type = "image"
+title = "chattify app icon"
+
+[[generated]]
+id = "KHt8lHWLumKP1WJA-iPr-"
+uri = "file://artifacts/mobile/assets/images/profile_bg_1.png"
+type = "image"
+title = "profile background 1"
+
+[[generated]]
+id = "GyZPw9qwiexu7-RsoD0o9"
+uri = "file://artifacts/mobile/assets/images/profile_bg_2.png"
+type = "image"
+title = "profile background 2"
