@@ -1,0 +1,379 @@
+
+Copy
+================================================================
+ZERO-MOCK ENFORCEMENT — COMPLETE SPECIFICATION
+================================================================
+
+RULE 1 — DATABASE IS THE ONLY SOURCE OF TRUTH
+✓ Every user, chat, message, story, notification MUST exist in PostgreSQL
+✓ All lists (chat list, contact list, search results) come from Prisma queries
+✓ Counts (followers, unread messages, online users) computed from DB, never hardcoded
+✓ Pagination for all lists: cursor-based with take: 20 default, never load all
+✓ Empty states are REAL: if no chats exist, show real "No conversations yet" UI
+✓ Deleted messages: soft-deleted with isDeleted: true, shown as "This message was deleted"
+
+RULE 2 — AUTHENTICATION GATE
+✓ Server: EVERY route except /auth/send-otp, /auth/verify-otp requires valid JWT
+✓ Server: JWT middleware extracts userId, attaches to req.user — used for ALL queries
+✓ Mobile: Expo Router _layout.tsx checks SecureStore for accessToken on cold start
+✓ Mobile: Token expiry → silent refresh via refreshToken before showing 401 to user
+✓ Mobile: Invalid/expired refreshToken → force logout → redirect to /auth/phone
+✓ Mobile: App background → foreground: re-validate token, reconnect socket
+
+RULE 3 — REAL-TIME MESSAGING (CRITICAL)
+✓ Message send flow MUST be:
+    1. User taps send → optimistic UI (show bubble, status: 'sending')
+    2. emit('send_message', payload) to Socket.IO server
+    3. Server: validate sender is chat member → save to PostgreSQL via Prisma
+    4. Server: emit('new_message', savedMessage) to ALL members in chat room
+    5. Sender receives ack → update bubble status: 'sent' (single tick)
+    6. Recipient socket receives 'new_message' → insert into FlashList
+    7. Recipient opens chat → emit('message_seen', {chatId, messageId})
+    8. Server: update seenBy[] in DB → emit('messages_seen') to sender
+    9. Sender bubble: double tick turns blue
+
+✓ If recipient is offline:
+    - Message saved to DB (step 3 above)
+    - FCM push notification sent via Firebase Admin SDK
+    - Notification payload: { title: senderName, body: messagePreview, chatId }
+    - On recipient app open: socket joins rooms, fetches missed messages via REST
+
+✓ Message failure handling:
+    - Socket emit timeout (5s) → mark bubble status: 'failed' with retry button
+    - Retry: re-emit same message with same clientMessageId (idempotent)
+    - Server checks clientMessageId uniqueness before saving (prevent duplicates)
+
+RULE 4 — ONLINE / OFFLINE PRESENCE (REAL)
+✓ On socket connect: SET online:{userId} "1" EX 35 in Redis
+✓ Heartbeat: client emits 'ping' every 25s; server resets Redis TTL
+✓ On socket disconnect: DEL online:{userId}, SET lastSeen:{userId} to timestamp
+✓ Server emits 'user_offline' with lastSeen to all followers in their rooms
+✓ Chat header shows "online" (green dot) or "last seen X ago" — pulled from Redis
+✓ Chat list shows online dot on avatars — batch-checked via Redis MGET on list load
+✓ Presence is NEVER faked: no hardcoded isOnline: true on any user object
+
+RULE 5 — MEDIA SHARING (FULLY CONNECTED)
+✓ Image send flow:
+    1. expo-image-picker → compress to max 1MB (expo-image-manipulator)
+    2. Upload to Cloudinary via multipart POST to /api/v1/messages/:chatId/media
+    3. Server: multer parses file → cloudinary.uploader.upload() → returns secure_url
+    4. Server: create Message record with mediaUrl + mediaThumb (Cloudinary transform)
+    5. emit('new_message') with full message including mediaUrl
+    6. Recipient renders FastImage with the real Cloudinary URL
+
+✓ Video messages: compressed client-side, uploaded same way, rendered with expo-av
+✓ Voice notes:
+    - Record via expo-av AudioRecorder
+    - Upload as .m4a to Cloudinary
+    - Rendered with waveform (react-native-audio-waveform) + play/pause
+✓ Documents: react-native-document-picker → upload → message with doc icon + filename
+✓ All media stored permanently on Cloudinary — NOT on device/local server storage
+
+RULE 6 — NOTIFICATIONS (REAL PUSH)
+✓ expo-notifications: request permissions on first launch, register FCM token
+✓ POST /api/v1/notifications/fcm-token → store in DeviceSession table
+✓ Server: use firebase-admin to send push when:
+    - New message AND recipient socket is disconnected
+    - Follow request received
+    - Story viewed (digest, not per-view)
+    - Mentioned in a message (@username)
+✓ Notification tap → deep link into the specific chat or profile
+✓ Notification count badge on app icon (iOS) via expo-notifications
+✓ In-app notification bell: badge count from GET /notifications (unread only)
+
+RULE 7 — PROFILE DATA (REAL USERS ONLY)
+✓ Profile page: ALL data fetched from GET /users/:username
+✓ Follower/following counts: computed from Follow table, not a denormalized int field
+✓ Posts count: COUNT of non-deleted stories/posts in DB
+✓ Activity level (Low/Normal/High): computed from message count in last 7 days
+    - High: >50 messages/week
+    - Normal: 10–50 messages/week
+    - Low: <10 messages/week
+✓ Avatar/cover: Cloudinary URL stored in user.avatarUrl — no base64, no local paths
+✓ Bio, username, interests: from users table, editable via PUT /users/profile
+
+RULE 8 — SEARCH (REAL DATABASE QUERIES)
+✓ Search debounced 350ms on client side
+✓ GET /users/search?q=arya hits PostgreSQL:
+    WHERE username ILIKE '%arya%' OR displayName ILIKE '%arya%'
+    ORDER BY followersCount DESC
+    TAKE 20
+✓ Recent searches: stored in mmkv locally (userId → [username, ...]) max 10 items
+✓ Suggested users: users with most followers who current user doesn't follow yet
+✓ No cached/stale results without a real API call backing them
+
+RULE 9 — STORIES (REAL + EXPIRING)
+✓ Story creation: upload to Cloudinary → POST /stories → saved with expiresAt = now + 24h
+✓ Story feed: GET /stories/feed returns only stories WHERE expiresAt > now
+✓ Cleanup job: cron every 1h → soft-delete expired stories (mark isExpired: true)
+✓ Viewers: POST /stories/:id/view → append userId to viewers[] (deduplicated set)
+✓ Story ring: gray if ALL stories seen (userId in viewers of all stories), gradient if any unseen
+✓ Story reactions: saved to StoryReaction table, visible to story owner in viewer list
+
+RULE 10 — FOLLOW / FRIEND SYSTEM (REAL GRAPH)
+✓ Follow: POST /follow/:userId → creates Follow record { followerId, followingId }
+✓ Private accounts (future): creates FollowRequest → notifies user → accept/reject
+✓ Unfollow: DELETE /follow/:userId → deletes Follow record
+✓ Follower list: real paginated query from Follow table with user JOIN
+✓ Suggestions: users with most mutual follows (2-hop graph query via Prisma)
+✓ Follow status on profile: checked via GET /users/:username (includes isFollowing bool)
+
+
+================================================================
+
+
+Copy
+// server/src/services/otp.service.ts
+export async function verifyOTP(phone: string, code: string): Promise<boolean> {
+
+  // DEV BYPASS — only in development
+  if (process.env.NODE_ENV === 'development' &&
+      process.env.DEV_OTP_BYPASS === 'true' &&
+      code === '123456') {
+    console.warn('⚠️  DEV OTP BYPASS used for phone:', phone)
+    return true
+  }
+
+  // PRODUCTION: real Redis OTP check
+  const session = await redis.get(`otp:${phone}`)
+  if (!session) throw new AppError('OTP expired', 400)
+
+  const { hashedOtp, attempts } = JSON.parse(session)
+  if (attempts >= 5) throw new AppError('Too many attempts', 429)
+
+  const valid = await bcrypt.compare(code, hashedOtp)
+  if (!valid) {
+    await redis.set(`otp:${phone}`, JSON.stringify({hashedOtp, attempts: attempts+1}), {EX: 300})
+    throw new AppError('Invalid OTP', 401)
+  }
+
+  await redis.del(`otp:${phone}`) // invalidate after use
+  return true
+}
+
+// server/src/index.ts — startup guard
+if (process.env.NODE_ENV === 'production' &&
+    process.env.DEV_OTP_BYPASS === 'true') {
+  console.error('FATAL: DEV_OTP_BYPASS cannot be true in production!')
+  process.exit(1)
+}
+
+
+================================================================
+
+
+Copy
+================================================================
+OPTIMISTIC UI RULES — FEEL INSTANT, STAY HONEST
+================================================================
+
+// Every optimistic update MUST have a rollback path
+
+MESSAGE SEND (useSendMessage hook):
+  const tempId = `temp-${Date.now()}-${Math.random()}`
+  const optimisticMsg: Message = {
+    id: tempId,
+    content, chatId, senderId: myUserId,
+    status: 'sending',  // shows gray clock icon
+    createdAt: new Date()
+  }
+
+  // 1. Instantly show in UI
+  chatStore.addMessage(optimisticMsg)
+
+  // 2. Emit to socket with 5s timeout
+  socket.timeout(5000).emit('send_message', payload, (err, savedMsg) => {
+    if (err) {
+      // ROLLBACK: mark as failed, show retry button
+      chatStore.updateMessage(tempId, { status: 'failed' })
+    } else {
+      // SUCCESS: replace temp with real DB message
+      chatStore.replaceMessage(tempId, savedMsg)  // status: 'sent'
+    }
+  })
+
+REACTION TOGGLE (useReaction hook):
+  // Optimistic: toggle locally immediately
+  messageStore.toggleReaction(messageId, emoji, myUserId)
+  // Confirm with server; rollback on error
+  try {
+    await api.post(`/messages/${messageId}/react`, { emoji })
+  } catch {
+    messageStore.toggleReaction(messageId, emoji, myUserId) // undo
+  }
+
+FOLLOW BUTTON (useFollow hook):
+  // Optimistic: flip button + increment count
+  profileStore.setFollowing(userId, !isFollowing)
+  profileStore.adjustFollowerCount(userId, isFollowing ? -1 : 1)
+  try {
+    isFollowing
+      ? await api.delete(`/follow/${userId}`)
+      : await api.post(`/follow/${userId}`)
+  } catch {
+    // Rollback both state + count
+    profileStore.setFollowing(userId, isFollowing)
+    profileStore.adjustFollowerCount(userId, isFollowing ? 1 : -1)
+  }
+
+IMPORTANT: Never optimistically update without rollback.
+Every optimistic write has exactly one success path and one error rollback.
+
+
+================================================================
+
+
+Copy
+================================================================
+EMPTY STATES — EVERY SCREEN MUST HANDLE ZERO DATA
+================================================================
+
+// These are REQUIRED components. Not optional. Not placeholders.
+
+CHAT LIST (empty — new user):
+  Show: Large icon + "No conversations yet"
+        Subtext: "Search for friends to start chatting"
+        CTA button: "Find People" → navigate to Search tab
+  NEVER: show fake/example chat items
+
+MESSAGES (empty chat — just opened DM):
+  Show: Recipient avatar (real, from DB) + name centered
+        Subtext: "Say hi to {displayName}! 👋"
+        Below: suggested icebreaker chips (Wave, Hey!, What's up?)
+  NEVER: show placeholder "messages will appear here"
+
+STORIES (no stories from following):
+  Show: "No stories right now"
+        Subtext: "Follow more people to see their stories"
+  NEVER: show circular placeholder rings with no user behind them
+
+SEARCH (no results):
+  Show: "No users found for '{query}'"
+        Subtext: "Try a different username or phone number"
+  Loading state: skeleton shimmer rows (NOT spinner)
+
+NOTIFICATIONS (none):
+  Show: Bell icon + "You're all caught up"
+        Subtext: "Notifications will appear here"
+  NEVER: show fake notification items
+
+PROFILE (new user, no posts/stories):
+  Show posts section: "No posts yet"
+  Show highlights: hidden (don't render empty section)
+  Stats: show real 0s — "0 Followers | 0 Following | 0 Posts"
+
+HOME FEED (no following, fresh account):
+  Show: "Discover people on Chattify"
+        Render: GET /users/suggestions → real users by follower count
+        NEVER: hardcoded suggestion cards
+
+ERROR STATES (API fails):
+  Network error: "Connection lost. Pull to refresh."
+  Server error: "Something went wrong. Try again." + retry button
+  Auth error: silent token refresh attempt → if fails → logout
+  NEVER: show stale cached data as if it were current
+
+
+================================================================
+
+
+Copy
+================================================================
+DEVELOPER TESTING GUIDE — REAL ACCOUNTS, NO SMS COST
+================================================================
+
+SETUP FOR DEVELOPMENT:
+  1. In .env: set DEV_OTP_BYPASS=true, NODE_ENV=development
+  2. Use any real phone format: +91 99999 00001, +91 99999 00002, etc.
+  3. Enter OTP: 123456 → valid for ALL numbers in dev mode
+  4. Complete real profile setup → stored in real PostgreSQL
+  5. These are REAL accounts, just without SMS cost in development
+
+TESTING TWO-USER REAL-TIME MESSAGING:
+  Option A — Two devices/simulators:
+    - iOS Simulator: register as +91 99999 00001
+    - Android Emulator: register as +91 99999 00002
+    - Both connected to same local server
+    - Send messages → see them arrive in real time on other device
+
+  Option B — Two browser tabs (Expo Web):
+    - Tab 1: register +91 99999 00001
+    - Tab 2: incognito → register +91 99999 00002
+    - Follow each other → open DM → test real socket messaging
+
+  Option C — Two physical devices on same WiFi:
+    - Point EXPO_PUBLIC_API_URL to local machine IP (not localhost)
+    - Register separate real accounts on each device
+    - Full production-identical testing
+
+VERIFYING REAL-TIME WORKS:
+  ✓ Check: message sent on Device A appears on Device B WITHOUT refresh
+  ✓ Check: typing indicator on Device A shows on Device B within 500ms
+  ✓ Check: online dot appears on Device B's chat when Device A opens app
+  ✓ Check: read receipt turns blue on Device A when Device B opens chat
+  ✓ Check: FCM push notification on Device B when Device A sends while B is bg
+
+DATABASE VERIFICATION:
+  - Connect to postgres: psql chattify
+  - Confirm: SELECT * FROM "User"; -- shows only real registered accounts
+  - Confirm: SELECT * FROM "Message" ORDER BY "createdAt" DESC LIMIT 10;
+  - NO rows should exist before any user registers
+
+PRODUCTION CHECKLIST BEFORE DEPLOY:
+  ✗ DEV_OTP_BYPASS must be removed from production .env
+  ✗ NODE_ENV must be "production"
+  ✗ Add real Twilio credentials: TWILIO_ACCOUNT_SID + TWILIO_AUTH_TOKEN
+  ✓ Run: npx prisma migrate deploy
+  ✓ Verify: zero rows in User table (clean DB)
+  ✓ Test: real phone registration with actual SMS
+
+
+================================================================
+
+
+Copy
+================================================================
+MESSAGE DELIVERY — NO MESSAGE EVER LOST
+================================================================
+
+DELIVERY GUARANTEE ARCHITECTURE:
+
+  Every message has a clientMessageId (UUID generated on client).
+  Server uses this as idempotency key — duplicate emits ignored.
+
+  SCENARIO 1 — Both users online:
+    Client A emits → Server saves → emits to Room → Client B receives
+    Latency: <100ms on local network, <300ms on production
+
+  SCENARIO 2 — Recipient offline when message sent:
+    Client A emits → Server saves to DB → emits FCM push notification
+    Recipient opens app → socket connects → emits 'sync_missed_messages'
+    Server: SELECT messages WHERE chatId = X AND createdAt > lastSeenAt
+    Client receives all missed messages in order → renders in FlashList
+
+  SCENARIO 3 — Sender loses connection mid-send:
+    Client detects socket disconnect → message stays in 'sending' state
+    Socket auto-reconnects (exponential backoff: 1s, 2s, 4s, 8s, max 30s)
+    On reconnect: flush pending message queue → re-emit with same clientMessageId
+    Server deduplicates → saves once → returns saved message
+
+  SCENARIO 4 — Server restart:
+    All socket connections drop → clients auto-reconnect
+    No messages lost because all messages already persisted to PostgreSQL
+    Redis presence cleared → rebuilt as clients reconnect
+
+MESSAGE SYNC ON APP OPEN:
+  const syncMissedMessages = async () => {
+    const lastSync = mmkv.getString('lastMessageSync') || '1970-01-01'
+    const { data } = await api.get(`/messages/missed?since=${lastSync}`)
+    // Merge with existing messages, deduplicate by id
+    chatStore.mergeMessages(data.messages)
+    mmkv.set('lastMessageSync', new Date().toISOString())
+  }
+
+UNREAD COUNT ACCURACY:
+  - Stored in Redis: unread:{userId}:{chatId} → integer
+  - Incremented on server when message saved + recipient offline/not in room
+  - Cleared to 0 when recipient emits 'message_seen' for that chatId
+  - Chat list fetches unread counts via MGET across all chatIds (single Redis call)
+  - Badge on tab bar: SUM of all unread counts across all chats

@@ -1,43 +1,95 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { create } from "zustand";
-import { createJSONStorage, persist } from "zustand/middleware";
-import type { User } from "@/types";
+import { api, tokenStorage } from "@/lib/api";
 
-interface AuthStore {
-  user: User | null;
-  token: string | null;
-  isAuthenticated: boolean;
-  setUser: (user: User) => void;
-  setToken: (token: string) => void;
-  login: (user: User, token: string) => void;
-  logout: () => void;
-  updateUser: (updates: Partial<User>) => void;
+export interface AuthUser {
+  id: string;
+  phone: string;
+  username: string | null;
+  displayName: string | null;
+  bio: string | null;
+  avatarUrl: string | null;
+  interests: string[] | null;
+  isVerified: boolean;
+  isProfileComplete: boolean;
+  followersCount?: number;
+  followingCount?: number;
+  postsCount?: number;
+  activityLevel?: string;
 }
 
-export const useAuthStore = create<AuthStore>()(
-  persist(
-    (set) => ({
-      user: null,
-      token: null,
-      isAuthenticated: false,
+interface AuthStore {
+  user: AuthUser | null;
+  isAuthenticated: boolean;
+  isLoading: boolean;
+  // Actions
+  sendOtp: (phone: string) => Promise<{ devCode?: string }>;
+  verifyOtp: (phone: string, code: string) => Promise<void>;
+  logout: () => Promise<void>;
+  updateUser: (updates: Partial<AuthUser>) => void;
+  saveProfile: (updates: Partial<AuthUser>) => Promise<void>;
+  restoreSession: () => Promise<void>;
+}
 
-      setUser: (user) => set({ user }),
-      setToken: (token) => set({ token }),
+export const useAuthStore = create<AuthStore>((set, get) => ({
+  user: null,
+  isAuthenticated: false,
+  isLoading: true,
 
-      login: (user, token) =>
-        set({ user, token, isAuthenticated: true }),
+  sendOtp: async (phone: string) => {
+    const res = await api.postPublic<{ success: boolean; devCode?: string }>(
+      "/auth/send-otp",
+      { phone }
+    );
+    return { devCode: res.devCode };
+  },
 
-      logout: () =>
-        set({ user: null, token: null, isAuthenticated: false }),
+  verifyOtp: async (phone: string, code: string) => {
+    const res = await api.postPublic<{
+      accessToken: string;
+      refreshToken: string;
+      user: AuthUser;
+    }>("/auth/verify-otp", { phone, code });
 
-      updateUser: (updates) =>
-        set((state) => ({
-          user: state.user ? { ...state.user, ...updates } : null,
-        })),
-    }),
-    {
-      name: "chattify-auth",
-      storage: createJSONStorage(() => AsyncStorage),
+    await tokenStorage.setAccessToken(res.accessToken);
+    await tokenStorage.setRefreshToken(res.refreshToken);
+    set({ user: res.user, isAuthenticated: true });
+  },
+
+  logout: async () => {
+    try {
+      const refreshToken = await tokenStorage.getRefreshToken();
+      if (refreshToken) {
+        await api.post("/auth/logout", { refreshToken }).catch(() => {});
+      }
+    } finally {
+      await tokenStorage.clearAll();
+      set({ user: null, isAuthenticated: false });
     }
-  )
-);
+  },
+
+  updateUser: (updates) =>
+    set((state) => ({
+      user: state.user ? { ...state.user, ...updates } : null,
+    })),
+
+  saveProfile: async (updates) => {
+    const saved = await api.put<AuthUser>("/users/profile", updates);
+    set({ user: { ...get().user!, ...saved } });
+  },
+
+  restoreSession: async () => {
+    set({ isLoading: true });
+    try {
+      const token = await tokenStorage.getAccessToken();
+      if (!token) {
+        set({ isLoading: false, isAuthenticated: false });
+        return;
+      }
+      const user = await api.get<AuthUser>("/users/me");
+      set({ user, isAuthenticated: true, isLoading: false });
+    } catch {
+      await tokenStorage.clearAll();
+      set({ user: null, isAuthenticated: false, isLoading: false });
+    }
+  },
+}));

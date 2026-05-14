@@ -1,18 +1,13 @@
 import React, { useState } from "react";
 import {
-  View,
-  Text,
-  StyleSheet,
-  TouchableOpacity,
-  TextInput,
-  ScrollView,
-  Platform,
+  View, Text, StyleSheet, TouchableOpacity, TextInput, ScrollView, Platform,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuthStore } from "@/store/authStore";
 import { useColors } from "@/hooks/useColors";
+import * as Haptics from "expo-haptics";
 
 const INTERESTS = [
   "Music", "Dance", "Art", "Poetry", "Fitness",
@@ -23,31 +18,40 @@ const INTERESTS = [
 export default function SetupProfileScreen() {
   const insets = useSafeAreaInsets();
   const colors = useColors();
-  const { updateUser } = useAuthStore();
-  const [name, setName] = useState("");
-  const [username, setUsername] = useState("");
-  const [bio, setBio] = useState("");
+  const { saveProfile, user } = useAuthStore();
+  const [name, setName] = useState(user?.displayName ?? "");
+  const [username, setUsername] = useState(user?.username ?? "");
+  const [bio, setBio] = useState(user?.bio ?? "");
   const [selectedInterests, setSelectedInterests] = useState<string[]>([]);
   const [step, setStep] = useState(1);
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const toggleInterest = (interest: string) => {
+    Haptics.selectionAsync();
     setSelectedInterests((prev) =>
-      prev.includes(interest)
-        ? prev.filter((i) => i !== interest)
-        : prev.length < 5
-        ? [...prev, interest]
-        : prev
+      prev.includes(interest) ? prev.filter((i) => i !== interest)
+        : prev.length < 5 ? [...prev, interest] : prev
     );
   };
 
-  const handleComplete = () => {
-    updateUser({
-      displayName: name || "Chattify User",
-      username: username || "user_" + Date.now().toString().slice(-4),
-      bio,
-      interests: selectedInterests,
-    });
-    router.replace("/(tabs)");
+  const handleComplete = async () => {
+    setIsLoading(true);
+    setError(null);
+    try {
+      await saveProfile({
+        displayName: name || "Chattify User",
+        username: username || `user_${Date.now().toString().slice(-4)}`,
+        bio,
+        interests: selectedInterests,
+      });
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      router.replace("/(tabs)");
+    } catch (err) {
+      setError((err as Error).message ?? "Failed to save profile");
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   const canNext = step === 1 ? name.length >= 2 : step === 2 ? username.length >= 3 : true;
@@ -57,21 +61,10 @@ export default function SetupProfileScreen() {
       <View style={[styles.header, { paddingTop: insets.top + (Platform.OS === "web" ? 67 : 0) + 16 }]}>
         <View style={styles.progressRow}>
           {[1, 2, 3].map((s) => (
-            <View
-              key={s}
-              style={[
-                styles.progressDot,
-                {
-                  backgroundColor:
-                    s === step
-                      ? "#9B6EF3"
-                      : s < step
-                      ? "#4CAF50"
-                      : "rgba(255,255,255,0.1)",
-                  width: s === step ? 24 : 8,
-                },
-              ]}
-            />
+            <View key={s} style={[styles.progressDot, {
+              backgroundColor: s === step ? "#9B6EF3" : s < step ? "#4CAF50" : "rgba(255,255,255,0.1)",
+              width: s === step ? 24 : 8,
+            }]} />
           ))}
         </View>
       </View>
@@ -83,9 +76,7 @@ export default function SetupProfileScreen() {
             <Text style={styles.subtitle}>This is how you'll appear on Chattify</Text>
             <View style={styles.avatarPlaceholder}>
               <LinearGradient colors={["#9B6EF3", "#F06292"]} style={styles.avatarGrad}>
-                <Text style={styles.avatarInitials}>
-                  {name ? name[0].toUpperCase() : "?"}
-                </Text>
+                <Text style={styles.avatarInitials}>{name ? name[0]!.toUpperCase() : "?"}</Text>
               </LinearGradient>
             </View>
             <TextInput
@@ -111,14 +102,12 @@ export default function SetupProfileScreen() {
                 placeholder="username"
                 placeholderTextColor="#5A5A78"
                 value={username}
-                onChangeText={(v) => setUsername(v.toLowerCase().replace(/[^a-z0-9_]/g, ""))}
+                onChangeText={(v) => { setUsername(v.toLowerCase().replace(/[^a-z0-9_]/g, "")); setError(null); }}
                 maxLength={20}
                 autoCapitalize="none"
                 autoFocus
               />
-              {username.length >= 3 && (
-                <Text style={{ color: "#4CAF50", fontSize: 18 }}>✓</Text>
-              )}
+              {username.length >= 3 && <Text style={{ color: "#4CAF50", fontSize: 18 }}>✓</Text>}
             </View>
             <TextInput
               style={[styles.input, styles.bioInput, { backgroundColor: colors.bgGlass, borderColor: colors.borderDefault, color: "#fff", marginTop: 12 }]}
@@ -131,6 +120,7 @@ export default function SetupProfileScreen() {
               numberOfLines={3}
             />
             <Text style={styles.charCount}>{bio.length}/150</Text>
+            {error && <Text style={styles.errorText}>{error}</Text>}
           </View>
         )}
 
@@ -142,18 +132,10 @@ export default function SetupProfileScreen() {
               {INTERESTS.map((interest) => {
                 const isSelected = selectedInterests.includes(interest);
                 return (
-                  <TouchableOpacity
-                    key={interest}
-                    onPress={() => toggleInterest(interest)}
-                    style={[styles.interestChip, { opacity: !isSelected && selectedInterests.length >= 5 ? 0.4 : 1 }]}
-                  >
+                  <TouchableOpacity key={interest} onPress={() => toggleInterest(interest)}
+                    style={[styles.interestChip, { opacity: !isSelected && selectedInterests.length >= 5 ? 0.4 : 1 }]}>
                     {isSelected ? (
-                      <LinearGradient
-                        colors={["#9B6EF3", "#F06292"]}
-                        start={{ x: 0, y: 0 }}
-                        end={{ x: 1, y: 0 }}
-                        style={styles.interestGrad}
-                      >
+                      <LinearGradient colors={["#9B6EF3", "#F06292"]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.interestGrad}>
                         <Text style={[styles.interestText, { color: "#fff" }]}>{interest}</Text>
                       </LinearGradient>
                     ) : (
@@ -171,35 +153,22 @@ export default function SetupProfileScreen() {
 
       <View style={[styles.bottomWrap, { paddingBottom: insets.bottom + (Platform.OS === "web" ? 34 : 0) + 20 }]}>
         {step < 3 ? (
-          <TouchableOpacity
-            onPress={() => setStep((s) => s + 1)}
-            disabled={!canNext}
-            style={[styles.ctaBtn, { opacity: canNext ? 1 : 0.4 }]}
-            activeOpacity={0.85}
-          >
-            <LinearGradient
-              colors={["#9B6EF3", "#F06292"]}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 0 }}
-              style={styles.ctaGradient}
-            >
+          <TouchableOpacity onPress={() => setStep((s) => s + 1)} disabled={!canNext}
+            style={[styles.ctaBtn, { opacity: canNext ? 1 : 0.4 }]} activeOpacity={0.85}>
+            <LinearGradient colors={["#9B6EF3", "#F06292"]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.ctaGradient}>
               <Text style={styles.ctaText}>Continue</Text>
             </LinearGradient>
           </TouchableOpacity>
         ) : (
-          <TouchableOpacity onPress={handleComplete} style={styles.ctaBtn} activeOpacity={0.85}>
-            <LinearGradient
-              colors={["#9B6EF3", "#F06292"]}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 0 }}
-              style={styles.ctaGradient}
-            >
-              <Text style={styles.ctaText}>Complete Setup</Text>
+          <TouchableOpacity onPress={handleComplete} disabled={isLoading}
+            style={[styles.ctaBtn, { opacity: isLoading ? 0.6 : 1 }]} activeOpacity={0.85}>
+            <LinearGradient colors={["#9B6EF3", "#F06292"]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.ctaGradient}>
+              <Text style={styles.ctaText}>{isLoading ? "Saving..." : "Complete Setup"}</Text>
             </LinearGradient>
           </TouchableOpacity>
         )}
         {step === 3 && (
-          <TouchableOpacity onPress={handleComplete}>
+          <TouchableOpacity onPress={handleComplete} disabled={isLoading}>
             <Text style={{ color: "#5A5A78", textAlign: "center", marginTop: 12 }}>Skip for now</Text>
           </TouchableOpacity>
         )}
@@ -215,50 +184,21 @@ const styles = StyleSheet.create({
   progressDot: { height: 8, borderRadius: 4 },
   content: { flex: 1 },
   stepContent: { paddingHorizontal: 24, paddingTop: 24 },
-  title: {
-    fontSize: 28,
-    fontWeight: "800",
-    color: "#fff",
-    letterSpacing: -0.5,
-    fontFamily: "Inter_700Bold",
-    marginBottom: 8,
-  },
-  subtitle: {
-    fontSize: 15,
-    color: "#A0A0B8",
-    marginBottom: 32,
-    fontFamily: "Inter_400Regular",
-  },
+  title: { fontSize: 28, fontWeight: "800", color: "#fff", letterSpacing: -0.5, fontFamily: "Inter_700Bold", marginBottom: 8 },
+  subtitle: { fontSize: 15, color: "#A0A0B8", marginBottom: 32 },
   avatarPlaceholder: { alignItems: "center", marginBottom: 28 },
-  avatarGrad: {
-    width: 96,
-    height: 96,
-    borderRadius: 48,
-    alignItems: "center",
-    justifyContent: "center",
-  },
+  avatarGrad: { width: 96, height: 96, borderRadius: 48, alignItems: "center", justifyContent: "center" },
   avatarInitials: { color: "#fff", fontSize: 38, fontWeight: "800" },
-  input: {
-    borderRadius: 16,
-    borderWidth: 1,
-    paddingHorizontal: 16,
-    paddingVertical: 16,
-    fontSize: 16,
-    fontFamily: "Inter_400Regular",
-  },
+  input: { borderRadius: 16, borderWidth: 1, paddingHorizontal: 16, paddingVertical: 16, fontSize: 16 },
   bioInput: { textAlignVertical: "top", minHeight: 80 },
   usernameInput: {
-    flexDirection: "row",
-    alignItems: "center",
-    borderRadius: 16,
-    borderWidth: 1,
-    paddingHorizontal: 16,
-    paddingVertical: 16,
-    gap: 6,
+    flexDirection: "row", alignItems: "center", borderRadius: 16, borderWidth: 1,
+    paddingHorizontal: 16, paddingVertical: 16, gap: 6,
   },
   atSign: { color: "#9B6EF3", fontSize: 17, fontWeight: "700" },
-  usernameField: { flex: 1, fontSize: 16, fontFamily: "Inter_400Regular" },
+  usernameField: { flex: 1, fontSize: 16 },
   charCount: { color: "#5A5A78", fontSize: 11, textAlign: "right", marginTop: 4 },
+  errorText: { color: "#ef4444", fontSize: 13, textAlign: "center", marginTop: 8 },
   interestGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   interestChip: { borderRadius: 40, overflow: "hidden" },
   interestGrad: { paddingHorizontal: 16, paddingVertical: 10 },
